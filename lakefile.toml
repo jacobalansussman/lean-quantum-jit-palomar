@@ -1,0 +1,14 @@
+name = "QuantumJIT"
+version = "0.1.0"
+defaultTargets = ["QuantumJIT", "Challenge", "Solution"]
+
+[[lean_lib]]
+name = "QuantumJIT"
+
+[[lean_lib]]
+name = "Challenge"
+roots = ["Challenge"]
+
+[[lean_lib]]
+name = "Solution"
+roots = ["Solution"]

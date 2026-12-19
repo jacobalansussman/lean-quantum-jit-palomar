@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+project:
+  name: "Quantum circuit routing and single-ancilla fault propagation in Lean 4"
+  description: >-
+    Routing can move logical qubits, and reordering a stabilizer measurement
+    can change how a fault spreads. We prove that one-way and two-sided CNOT
+    routing and two-sided ZZ routing preserve every output amplitude up to a
+    specified permutation, for arbitrary register width under the stated
+    algebraic and path hypotheses. We prove exact symbolic gate counts and
+    relate a packed coupling test to an explicit edge list. For two weight-six
+    Pauli checks, two orders per check give the same measured Pauli masks.
+    Grouping each pair of gauge supports reduces the worst residual data
+    weight from two to one under the specified single-ancilla fault model.
+  authors: ["Jacob Sussman"]
+  responsible_maintainers: ["Jacob Sussman"]
+  license: MIT
+classification:
+  arxiv: ["quant-ph", "cs.LO"]
+  msc2020: ["81P68"]
+sources:
+  - title: "Verifying Quantum Circuit Rewrites in Lean 4"
+    authors: ["Jacob Sussman"]
+    type: paper
+    location: "https://github.com/jacobalansussman/lean-quantum-jit/blob/86a5709f15b42c49a5ad7e4c1eee85f944e4c15f/paper/main.pdf"
+    relationship: formalizes
+    note: "Companion paper. Only the specified routing and local fault claims are compared."
+  - title: "lean-quantum-jit, Lean 4.20.0 proof library"
+    authors: ["Jacob Sussman"]
+    type: other
+    location: "https://github.com/jacobalansussman/lean-quantum-jit/tree/86a5709f15b42c49a5ad7e4c1eee85f944e4c15f/lean"
+    id: "git-tree:f45369e01e8a17c8c34165461589fdab8f89aee4"
+    relationship: adapts
+    license: MIT
+    note: "Git tree of the original lean directory. This repository contains the ported proof development."
+status:
+  scope: >-
+    The comparison covers twelve statements in QuantumJIT.Registered. The
+    packed checker requires a soundness hypothesis to imply edge membership.
+    The phase laws are abstract. Gate counts concern symbolic lists before
+    optimization. The four schedules use explicit supports on a 5 by 5 patch
+    and one ancilla. We ignore Pauli signs and minimize weight modulo four
+    local operators. No comparison target certifies a physical device, native
+    gate lowering, circuit depth, full code distance, or Monte Carlo result.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: ["propext", "Quot.sound", "Classical.choice"]
+automation:
+  methods:
+    - method: agent
+      framework: "OpenAI Codex"
+      models: ["GPT-6"]
+      tool_setup: >-
+        Ported the Lean project to 4.37.1, extracted statement dependencies,
+        assembled the Challenge and Solution, and ran Lake, the axiom audit,
+        Comparator, NanoDa, con-ron and a negative control.
+      prompting_notes: >-
+        Preserve the audited Lean 4.20.0 project, prepare a separate registry
+        version and check the mathematical claims against the paper.
+      cost:
+        wall_time: "Not tracked"
+        spend_usd: "Not tracked"
+        hardware: "Local ARM64 Linux for proof checking"
+  notes: >-
+    Jacob Sussman directed the project and selected the research goals.
+    AI assistance contributed to the original project and manuscript.
+    This entry describes the automated port and checks. A complete per-model
+    history of the original development is unavailable.
+fidelity:
+  divergences: >-
+    Eleven theorem signatures match the Lean 4.20.0 source verbatim.
+    The twelfth statement combines four existing measurement conclusions.
+    The port changes module boundaries, helper visibility and proof scripts
+    for Lean 4.37.1. The paper reports theorem counts for the original release.
+review:
+  status: "agent-reviewed"
+  reviewers: ["OpenAI Codex"]
+  notes: >-
+    Automated comparison and source checks by the agent preparing the port.
+    A temporary change to the claimed Z residual weight was rejected.
+    No independent human review of this port is claimed.
+alignment:
+  namespace: QuantumJIT.Registered
+  module: Solution
+  statements:
+    - source: "Section 3, permutation tracking"
+      lean: [perm_oneway_cx_route, perm_mitm_cx_route, perm_mitm_zz_route]
+    - source: "Section 3, coupling maps"
+      lean: [hardwareValidFast_mitmCX, hardwareValidFast_mitmZZ, hardwareValidFast_sound]
+    - source: "Section 3, symbolic gate counts"
+      lean: [linearBridge_length, onewayCX_length, mitmCX_length, mitmZZ_length]
+    - source: "Section 8.1, single-check extraction"
+      lean: [same_checks, super_schedules_max_residual_weight]
+acknowledgements: "Lean, Lake Comparator, NanoDa, con-ron and the Palomar template and policy maintainers."

@@ -1,0 +1,25 @@
+name: Palomar mechanical preflight
+"on":
+  workflow_dispatch:
+    inputs:
+      responsible:
+        description: I am a responsible author or maintainer of this formalization
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  palomar-preflight:
+    if: inputs.responsible && !github.event.repository.private
+    uses: PalomarRegistry/PalomarSubmission/.github/workflows/submission.yml@376657d4d8127a301358b3f10bbcf535307ef954
+    with:
+      repository: ${{ github.repository }}
+      commit: ${{ github.sha }}
+      pipeline_commit: 376657d4d8127a301358b3f10bbcf535307ef954
+      request_id: preflight001
+      mode: full
+      execution_profile: palomar-standard-v1
+      options: '{"comparator_config_path":"comparator.json","authorization_relationship":"I am a responsible author or maintainer"}'
