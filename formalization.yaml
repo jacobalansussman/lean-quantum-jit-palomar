@@ -33,10 +33,17 @@ sources:
     relationship: adapts
     license: MIT
     note: "Git tree of the original lean directory. This repository contains the ported proof development."
+related_formalizations:
+  - id: "https://github.com/jacobalansussman/lean-quantum-jit/tree/86a5709f15b42c49a5ad7e4c1eee85f944e4c15f/lean"
+    relationship: adapts
+    note: "Pinned Lean 4.20.0 proof library (git-tree:f45369e01e8a17c8c34165461589fdab8f89aee4). This repository contains the ported Lean 4.37.1 proofs."
 status:
   scope: >-
     The comparison covers twelve statements in QuantumJIT.Registered. The
-    packed checker requires a soundness hypothesis to imply edge membership.
+    packed adjacency lookup returns false for missing buckets, reserves byte
+    0xff as an unused neighbor sentinel distinct from qubit 0, and both
+    meet-in-the-middle hardware-validity theorems require PackedAdj.SoundFor
+    against an explicit liveEdges list and conclude pHardwareValid as well.
     The phase laws are abstract. Gate counts concern symbolic lists before
     optimization. The four schedules use explicit supports on a 5 by 5 patch
     and one ancilla. We ignore Pauli signs and minimize weight modulo four
@@ -68,10 +75,15 @@ automation:
     history of the original development is unavailable.
 fidelity:
   divergences: >-
-    Eleven theorem signatures match the Lean 4.20.0 source verbatim.
-    The twelfth statement combines four existing measurement conclusions.
-    The port changes module boundaries, helper visibility and proof scripts
-    for Lean 4.37.1. The paper reports theorem counts for the original release.
+    Nine theorem signatures match the Lean 4.20.0 source verbatim.
+    The two meet-in-the-middle hardware-validity theorems add an explicit
+    PackedAdj.SoundFor hypothesis against liveEdges and conclude both
+    hardwareValidFast and pHardwareValid, while PackedAdj.hasEdge now returns
+    false on missing buckets and excludes sentinel byte 0xff (distinct from
+    qubit 0). The twelfth statement (same_checks) combines four existing
+    measurement conclusions. The port changes module boundaries, helper
+    visibility and proof scripts for Lean 4.37.1. The paper reports theorem
+    counts for the original release.
 review:
   status: "agent-reviewed"
   reviewers: ["OpenAI Codex"]

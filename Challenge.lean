@@ -173,21 +173,26 @@ abbrev PackedAdj := List Nat
 
 namespace PackedAdj
 
-/-- Fetch the `i`-th 8-qubit bucket from a `PackedAdj` table (≤ 16 steps for 127 qubits). -/
-def bucketGet : PackedAdj → Nat → Nat
-  | [], _ => 0
-  | x :: xs, i => match i with | 0 => x | k + 1 => bucketGet xs k
+/-- Fetch the `i`-th 8-qubit bucket from a `PackedAdj` table, returning `none` if out of range. -/
+def bucketGet? : PackedAdj → Nat → Option Nat
+  | [], _ => none
+  | x :: xs, i => match i with | 0 => some x | k + 1 => bucketGet? xs k
 
-/-- Search the four neighbor bytes for a directed edge. -/
+/-- Search the four neighbor bytes for a directed edge. Missing buckets return `false`,
+    and byte `0xff` (`255`) is reserved as an unused neighbor sentinel distinct from qubit `0`. -/
 def hasEdge (buckets : PackedAdj) (u v : Nat) : Bool :=
-  let blk := bucketGet buckets (Nat.div u 8)
-  let off := Nat.mod u 8
-  let entry := Nat.mod (Nat.div blk (Nat.pow 2 (Nat.mul 32 off))) 4294967296
-  let n0 := Nat.mod entry 256
-  let n1 := Nat.mod (Nat.div entry 256) 256
-  let n2 := Nat.mod (Nat.div entry 65536) 256
-  let n3 := Nat.div entry 16777216
-  Nat.beq n0 v || Nat.beq n1 v || Nat.beq n2 v || Nat.beq n3 v
+  match bucketGet? buckets (Nat.div u 8) with
+  | none => false
+  | some blk =>
+    if Nat.blt v 255 then
+      let off := Nat.mod u 8
+      let entry := Nat.mod (Nat.div blk (Nat.pow 2 (Nat.mul 32 off))) 4294967296
+      let n0 := Nat.mod entry 256
+      let n1 := Nat.mod (Nat.div entry 256) 256
+      let n2 := Nat.mod (Nat.div entry 65536) 256
+      let n3 := Nat.div entry 16777216
+      Nat.beq n0 v || Nat.beq n1 v || Nat.beq n2 v || Nat.beq n3 v
+    else false
 
 /-- Soundness invariant: every coupler `(u, v)` reported live by `buckets` belongs to `liveEdges`. -/
 def SoundFor {n : Nat} (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n)) : Prop :=
@@ -663,19 +668,25 @@ theorem perm_mitm_zz_route (M : PhaseModel) {n : Nat}
 /-! ## Coupler checks and the link to an explicit edge list -/
 
 theorem hardwareValidFast_mitmCX {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (a : Fin n) (leftMids : List (Fin n))
+    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
+    (hsound : PackedAdj.SoundFor buckets liveEdges)
+    (a : Fin n) (leftMids : List (Fin n))
     (c : Fin n) (rightMids : List (Fin n))
     (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
     (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmCX (Angle := Angle) a leftMids c rightMids) = true := by
+    hardwareValidFast buckets (mitmCX (Angle := Angle) a leftMids c rightMids) = true ∧
+    pHardwareValid liveEdges (mitmCX (Angle := Angle) a leftMids c rightMids) = true := by
   sorry
 
 theorem hardwareValidFast_mitmZZ {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (a : Fin n) (leftMids : List (Fin n))
+    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
+    (hsound : PackedAdj.SoundFor buckets liveEdges)
+    (a : Fin n) (leftMids : List (Fin n))
     (c : Fin n) (rightMids : List (Fin n)) (θ : Angle)
     (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
     (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true := by
+    hardwareValidFast buckets (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true ∧
+    pHardwareValid liveEdges (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true := by
   sorry
 
 theorem hardwareValidFast_sound {Angle : Type} {n : Nat}

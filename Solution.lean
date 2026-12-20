@@ -39,20 +39,28 @@ theorem perm_mitm_zz_route (M : PhaseModel) {n : Nat}
 /-! ## Coupler checks and the link to an explicit edge list -/
 
 theorem hardwareValidFast_mitmCX {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (a : Fin n) (leftMids : List (Fin n))
+    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
+    (hsound : PackedAdj.SoundFor buckets liveEdges)
+    (a : Fin n) (leftMids : List (Fin n))
     (c : Fin n) (rightMids : List (Fin n))
     (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
     (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmCX (Angle := Angle) a leftMids c rightMids) = true := by
-  apply QuantumJIT.hardwareValidFast_mitmCX <;> assumption
+    hardwareValidFast buckets (mitmCX (Angle := Angle) a leftMids c rightMids) = true ∧
+    pHardwareValid liveEdges (mitmCX (Angle := Angle) a leftMids c rightMids) = true := by
+  have hfast := QuantumJIT.hardwareValidFast_mitmCX (Angle := Angle) buckets a leftMids c rightMids he hc
+  exact ⟨hfast, QuantumJIT.hardwareValidFast_sound buckets liveEdges hsound _ hfast⟩
 
 theorem hardwareValidFast_mitmZZ {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (a : Fin n) (leftMids : List (Fin n))
+    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
+    (hsound : PackedAdj.SoundFor buckets liveEdges)
+    (a : Fin n) (leftMids : List (Fin n))
     (c : Fin n) (rightMids : List (Fin n)) (θ : Angle)
     (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
     (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true := by
-  apply QuantumJIT.hardwareValidFast_mitmZZ <;> assumption
+    hardwareValidFast buckets (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true ∧
+    pHardwareValid liveEdges (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true := by
+  have hfast := QuantumJIT.hardwareValidFast_mitmZZ (Angle := Angle) buckets a leftMids c rightMids θ he hc
+  exact ⟨hfast, QuantumJIT.hardwareValidFast_sound buckets liveEdges hsound _ hfast⟩
 
 theorem hardwareValidFast_sound {Angle : Type} {n : Nat}
     (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
