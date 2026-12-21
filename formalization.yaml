@@ -4,27 +4,50 @@ project:
   name: "Quantum circuit routing and single-ancilla fault propagation in Lean 4"
   description: >-
     Routing can move logical qubits, and reordering a stabilizer measurement
-    can change how a fault spreads. We prove that one-way and two-sided CNOT
-    routing and two-sided ZZ routing preserve every output amplitude up to a
-    specified permutation, for arbitrary register width under the stated
-    algebraic and path hypotheses. We prove exact symbolic gate counts and
-    relate a packed coupling test to an explicit edge list. For two weight-six
-    Pauli checks, two orders per check give the same measured Pauli masks.
-    Grouping each pair of gauge supports reduces the worst residual data
-    weight from two to one under the specified single-ancilla fault model.
+    can change how a fault spreads. For arbitrary register width we prove that
+    one-way and two-sided CNOT routes and a two-sided ZZ route along given
+    paths preserve every output amplitude up to a specified permutation, under
+    the stated algebraic and path hypotheses. We then define a router that
+    finds its own paths by breadth-first search on an arbitrary undirected
+    coupling graph. We prove that the search returns shortest paths, that the
+    router succeeds on a connected graph, that its output has the amplitudes
+    of the input circuit up to the returned permutation and uses only listed
+    couplers, and that on a graph of diameter at most D it emits at most
+    3D - 2 two-qubit gates per two-qubit gate of the input. For one gate
+    between distinct qubits at graph distance d, every list of SWAPs along
+    listed couplers that makes them adjacent has at least d - 1 entries, and
+    the router's CNOT route uses exactly d - 1 (3d - 2 two-qubit gates in
+    total). In a separate model of unsigned Pauli masks, a circuit whose
+    two-qubit gates act on listed couplers needs at least d of them to spread
+    a one-site Pauli to a site at distance d. For two weight-six Pauli checks, two orders per check give the same measured Pauli masks, and
+    grouping each pair of gauge supports reduces the worst residual data
+    weight from two to one under the specified single-ancilla fault model. A
+    second comparison covers exact symbolic gate counts for the fixed routes
+    and the relation of a packed coupling test to an explicit edge list.
   authors: ["Jacob Sussman"]
   responsible_maintainers: ["Jacob Sussman"]
   license: MIT
 classification:
   arxiv: ["quant-ph", "cs.LO"]
-  msc2020: ["81P68"]
+  msc2020: ["81P68", "81P70", "68V20"]
 sources:
   - title: "Verifying Quantum Circuit Rewrites in Lean 4"
     authors: ["Jacob Sussman"]
     type: paper
-    location: "https://github.com/jacobalansussman/lean-quantum-jit/blob/86a5709f15b42c49a5ad7e4c1eee85f944e4c15f/paper/main.pdf"
-    relationship: formalizes
-    note: "Companion paper. Only the specified routing and local fault claims are compared."
+    location: "https://hexagonmath.org/abs/2612.05080v1"
+    id: "hexagon:2612.05080v1"
+    relationship: adapts
+    note: >-
+      Companion preprint, version 1. Its source files are identical to the
+      paper directory of github.com/jacobalansussman/lean-quantum-jit at
+      commit 86a5709f15b42c49a5ad7e4c1eee85f944e4c15f. Sections 3 and 8.1
+      state the fixed-route, coupler-check, gate-count and single-check
+      results; twelve compared statements formalize them, five in the main
+      comparison and seven in the supporting one. The nine statements about
+      the breadth-first router, the SWAP lower bound and the light-cone bound
+      are not in version 1. The Hexagon record gives authorship mode
+      "no-human-author-claimed" and human understanding "some". Its comment
+      field still describes twelve compared claims.
   - title: "lean-quantum-jit, Lean 4.20.0 proof library"
     authors: ["Jacob Sussman"]
     type: other
@@ -32,19 +55,36 @@ sources:
     id: "git-tree:f45369e01e8a17c8c34165461589fdab8f89aee4"
     relationship: adapts
     license: MIT
-    note: "Git tree of the original lean directory. This repository contains the ported proof development."
+    note: "Git tree of the original lean directory. This repository contains the ported proof development and one new module, QuantumJIT.VerifiedRouter."
 related_formalizations:
   - id: "https://github.com/jacobalansussman/lean-quantum-jit/tree/86a5709f15b42c49a5ad7e4c1eee85f944e4c15f/lean"
     relationship: adapts
-    note: "Pinned Lean 4.20.0 proof library (git-tree:f45369e01e8a17c8c34165461589fdab8f89aee4). This repository contains the ported Lean 4.37.1 proofs."
+    note: "Pinned Lean 4.20.0 proof library (git-tree:f45369e01e8a17c8c34165461589fdab8f89aee4). This repository contains the ported Lean 4.37.1 proofs and adds QuantumJIT.VerifiedRouter, which has no counterpart there."
 status:
   scope: >-
-    The comparison covers twelve statements in QuantumJIT.Registered. The
-    packed adjacency lookup returns false for missing buckets, reserves byte
-    0xff as an unused neighbor sentinel distinct from qubit 0, and both
-    meet-in-the-middle hardware-validity theorems require PackedAdj.SoundFor
-    against an explicit liveEdges list and conclude pHardwareValid as well.
-    The phase laws are abstract. Gate counts concern symbolic lists before
+    The main comparison (comparator.json) covers fourteen statements in
+    QuantumJIT.Registered. A second comparison (comparator.supporting.json)
+    covers seven more. Amplitude statements hold for every PhaseModel, a
+    structure of assumed phase laws; the library constructs one instance,
+    with eight phases. Fixed-route statements take the paths as hypotheses.
+    The router handles one gate at a time, moves only the first qubit of a
+    two-qubit gate along a shortest path, and is not claimed to be optimal
+    for whole circuits; the diameter bound is a worst case. Its completeness
+    statement assumes that every one of the n sites is connected. The SWAP
+    lower bound concerns lists of SWAPs along listed couplers from a fixed
+    layout, and matching tightness is proved for CX only; each inserted
+    routing SWAP expands to three CNOTs (counting as three two-qubit gates),
+    while a SWAP gate in the input circuit counts as one. The light-cone
+    statement concerns unsigned Pauli masks under conjCircuit on the Gate syntax. No
+    theorem relates conjCircuit to evalPCircuit or to the router, and the
+    bound does not apply to an implementation that is correct only up to an
+    output permutation. Its Clifford hypothesis is not used by the proof,
+    because the mask update treats T as the identity. In the supporting
+    comparison the packed adjacency lookup returns false for missing buckets,
+    reserves byte 0xff as an unused neighbor sentinel distinct from qubit 0,
+    and both meet-in-the-middle hardware-validity theorems require
+    PackedAdj.SoundFor against an explicit liveEdges list and conclude
+    pHardwareValid as well. Gate counts concern symbolic lists before
     optimization. The four schedules use explicit supports on a 5 by 5 patch
     and one ancilla. We ignore Pauli signs and minimize weight modulo four
     local operators. No comparison target certifies a physical device, native
@@ -68,39 +108,118 @@ automation:
         wall_time: "Not tracked"
         spend_usd: "Not tracked"
         hardware: "Local ARM64 Linux for proof checking"
+    - method: agent
+      framework: "Antigravity CLI"
+      models: ["gemini-4-neon-high"]
+      tool_setup: >-
+        Changed the packed adjacency lookup, added the PackedAdj.SoundFor
+        hypotheses and the related_formalizations entry. Wrote
+        QuantumJIT.VerifiedRouter and a first version of its statement files,
+        and ran Lake, the axiom audit, and unsandboxed Comparator with NanoDa
+        and con-ron on that eleven-statement version. Later reviewed the
+        second agent's revisions (the 14+7 statement split, its strengthened
+        routeGate_cx_optimal theorem, metadata and scripts), re-ran Lake,
+        AxiomSweep, axiom checks on all twenty-one registered theorems,
+        schema/source checks and the second agent's statement-closure script
+        on both configurations (without running Comparator), and completed
+        the final English pass.
+      prompting_notes: >-
+        Make the changes requested by an automated registry review of the
+        twelve-statement version, build and verify a stronger routing result,
+        and then review the collaborator's revisions and complete the final
+        English pass.
+      cost:
+        wall_time: "Not tracked"
+        spend_usd: "Not tracked"
+        hardware: "Local Apple Silicon macOS"
+    - method: agent
+      framework: "Claude Code"
+      models: ["claude-fable-5-2"]
+      tool_setup: >-
+        Reviewed the router module, statement files and metadata. Returned
+        the three fixed-route amplitude statements to the main comparison and
+        placed the seven coupler-check and gate-count statements in a second
+        configuration. Strengthened routeGate_cx_optimal so that it exhibits
+        the swap list. Restored and extended docstrings and corrected the
+        metadata. Ran Lake, the axiom audit, schema validation, and a script
+        that compares each statement and every project constant it depends
+        on between the Challenge and Solution environments. Did not run
+        Comparator on the final tree.
+      prompting_notes: >-
+        Review everything the previous agent did, then address the findings
+        without losing the earlier comparison targets or overstating claims
+        and provenance.
+      cost:
+        wall_time: "Not tracked"
+        spend_usd: "Not tracked"
+        hardware: "Local Apple Silicon macOS"
   notes: >-
     Jacob Sussman directed the project and selected the research goals.
     AI assistance contributed to the original project and manuscript.
-    This entry describes the automated port and checks. A complete per-model
-    history of the original development is unavailable.
+    The entries above describe the automated port, the router extension and
+    the review. A complete per-model history of the original development is
+    unavailable.
 fidelity:
   divergences: >-
-    Nine theorem signatures match the Lean 4.20.0 source verbatim.
-    The two meet-in-the-middle hardware-validity theorems add an explicit
-    PackedAdj.SoundFor hypothesis against liveEdges and conclude both
-    hardwareValidFast and pHardwareValid, while PackedAdj.hasEdge now returns
-    false on missing buckets and excludes sentinel byte 0xff (distinct from
-    qubit 0). The twelfth statement (same_checks) combines four existing
-    measurement conclusions. The port changes module boundaries, helper
-    visibility and proof scripts for Lean 4.37.1. The paper reports theorem
-    counts for the original release.
+    Of the twelve statements taken from the Lean 4.20.0 project, nine
+    signatures match that source verbatim. The two meet-in-the-middle
+    hardware-validity theorems add an explicit PackedAdj.SoundFor hypothesis
+    against liveEdges and conclude both hardwareValidFast and pHardwareValid,
+    while PackedAdj.hasEdge now returns false on missing buckets and excludes
+    sentinel byte 0xff (distinct from qubit 0). The statement same_checks
+    combines four existing measurement conclusions. The port changes module
+    boundaries, helper visibility and proof scripts for Lean 4.37.1. The
+    paper reports theorem counts for the original release. The nine
+    statements proved in QuantumJIT.VerifiedRouter have no counterpart in
+    version 1 of the paper: the paper checks routes that are given, and these
+    statements concern a router that chooses them. No literature search was
+    made for the router results and no novelty is claimed.
 review:
   status: "agent-reviewed"
-  reviewers: ["OpenAI Codex"]
+  reviewers:
+    - "Claude (claude-fable-5-2) via Claude Code"
+    - "Gemini (gemini-4-neon-high) via Antigravity CLI"
   notes: >-
-    Automated comparison and source checks by the agent preparing the port.
-    A temporary change to the claimed Z residual weight was rejected.
-    No independent human review of this port is claimed.
+    The port was checked by the agent that prepared it, with an automated
+    comparison and source checks; a temporary change to the claimed Z
+    residual weight was rejected. The router module was written by one agent
+    and reviewed by a second, which read its definitions and statements,
+    rebuilt the project and re-ran the axiom audit. The second agent then
+    revised the statement files, metadata and routeGate_cx_optimal, and its
+    statement-closure script rejected each of four deliberately wrong
+    statement files: an altered bound, a changed definition, a colliding
+    helper name and an altered gate count. The first agent then cross-reviewed
+    those revisions, checked the axioms of all twenty-one registered theorems,
+    re-ran Lake, the axiom audit, schema/source checks and the second agent's
+    statement-closure script on both configurations, and completed the final
+    English pass. This was mutual cross-review between the two authoring
+    agents rather than a third-party review. Comparator has not been run on
+    the final tree; an unsandboxed Comparator run accepted the earlier,
+    eleven-statement version of the router comparison. No human review is
+    claimed.
 alignment:
   namespace: QuantumJIT.Registered
   module: Solution
+  comparator_config: comparator.json
   statements:
     - source: "Section 3, permutation tracking"
       lean: [perm_oneway_cx_route, perm_mitm_cx_route, perm_mitm_zz_route]
-    - source: "Section 3, coupling maps"
-      lean: [hardwareValidFast_mitmCX, hardwareValidFast_mitmZZ, hardwareValidFast_sound]
-    - source: "Section 3, symbolic gate counts"
-      lean: [linearBridge_length, onewayCX_length, mitmCX_length, mitmZZ_length]
+    - source: "Not in version 1: breadth-first search"
+      lean: [bfsPath_sound_and_shortest, bfsPath_complete]
+    - source: "Not in version 1: breadth-first router"
+      lean: [routeCircuit_complete, routeCircuit_sound_placed, routeCircuit_hardwareValid, routeCircuit_cost_bound]
+    - source: "Not in version 1: SWAP count for one gate"
+      lean: [swaps_lower_bound, routeGate_cx_optimal]
+    - source: "Not in version 1: light cone for Pauli masks"
+      lean: [clifford_lightcone_lower_bound]
     - source: "Section 8.1, single-check extraction"
       lean: [same_checks, super_schedules_max_residual_weight]
+  supporting:
+    module: SupportingSolution
+    comparator_config: comparator.supporting.json
+    statements:
+      - source: "Section 3, coupling maps"
+        lean: [hardwareValidFast_mitmCX, hardwareValidFast_mitmZZ, hardwareValidFast_sound]
+      - source: "Section 3, symbolic gate counts"
+        lean: [linearBridge_length, onewayCX_length, mitmCX_length, mitmZZ_length]
 acknowledgements: "Lean, Lake Comparator, NanoDa, con-ron and the Palomar template and policy maintainers."

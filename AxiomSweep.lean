@@ -20,6 +20,7 @@ import all QuantumJIT.DemoPermuted127
 import all QuantumJIT.GeneratedCert
 import all QuantumJIT.EagleTableSound
 import all QuantumJIT.GateCounts
+import all QuantumJIT.VerifiedRouter
 public meta import Lean
 public import Lean
 open Lean Elab Command
@@ -76,7 +77,7 @@ elab "#axiom_sweep" : command => do
   logInfo m!"theorems with NON-STANDARD axioms: {bad.size}"
   for (n, axs) in bad do
     logInfo m!"  {n}: {axs}"
-  unless declaredAxioms.isEmpty && bad.isEmpty && perModule.size == 20 do
+  unless declaredAxioms.isEmpty && bad.isEmpty && perModule.size == 21 do
     throwError "Unexpected axioms or incomplete module coverage"
 
 #axiom_sweep

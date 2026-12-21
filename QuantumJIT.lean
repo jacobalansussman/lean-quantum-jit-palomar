@@ -20,3 +20,4 @@ public import QuantumJIT.DemoPermuted127
 public import QuantumJIT.GeneratedCert
 public import QuantumJIT.EagleTableSound
 public import QuantumJIT.GateCounts
+public import QuantumJIT.VerifiedRouter

@@ -1,0 +1,19 @@
+{
+  "challenge_module": "SupportingChallenge",
+  "solution_module": "SupportingSolution",
+  "theorem_names": [
+    "QuantumJIT.Registered.hardwareValidFast_mitmCX",
+    "QuantumJIT.Registered.hardwareValidFast_mitmZZ",
+    "QuantumJIT.Registered.hardwareValidFast_sound",
+    "QuantumJIT.Registered.linearBridge_length",
+    "QuantumJIT.Registered.onewayCX_length",
+    "QuantumJIT.Registered.mitmCX_length",
+    "QuantumJIT.Registered.mitmZZ_length"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

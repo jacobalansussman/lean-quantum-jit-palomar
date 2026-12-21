@@ -1,14 +1,16 @@
 module
 
-public import QuantumJIT.GateCounts
+public import QuantumJIT.VerifiedRouter
 public import QuantumJIT.QEC
+
+/-! Proofs of the fourteen statements of `Challenge.lean`. Each is a call into the library. -/
 
 public section
 
 namespace QuantumJIT
 namespace Registered
 
-/-! ## Amplitude equality up to the recorded permutation -/
+/-! ## A. Fixed routes: amplitude equality up to the recorded permutation -/
 
 theorem perm_oneway_cx_route (M : PhaseModel) {n : Nat}
     (a : Fin n) (mids : List (Fin n)) (c : Fin n)
@@ -36,66 +38,88 @@ theorem perm_mitm_zz_route (M : PhaseModel) {n : Nat}
       (QPerm.ofSwaps (mitmSwapEdges a leftMids c rightMids)) := by
   apply QuantumJIT.perm_mitm_zz_route <;> assumption
 
-/-! ## Coupler checks and the link to an explicit edge list -/
+/-! ## B. Breadth-first router: search, correctness, cost and lower bounds -/
 
-theorem hardwareValidFast_mitmCX {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
-    (hsound : PackedAdj.SoundFor buckets liveEdges)
-    (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n))
-    (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
-    (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmCX (Angle := Angle) a leftMids c rightMids) = true ∧
-    pHardwareValid liveEdges (mitmCX (Angle := Angle) a leftMids c rightMids) = true := by
-  have hfast := QuantumJIT.hardwareValidFast_mitmCX (Angle := Angle) buckets a leftMids c rightMids he hc
-  exact ⟨hfast, QuantumJIT.hardwareValidFast_sound buckets liveEdges hsound _ hfast⟩
+theorem bfsPath_sound_and_shortest {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (src dst : Fin n) (p : List (Fin n))
+    (h : bfsPath liveEdges src dst = some p) :
+    ValidPath liveEdges p ∧
+    p.head? = some src ∧
+    p.getLast? = some dst ∧
+    allDistinct p = true ∧
+    IsGraphDist liveEdges src dst (p.length - 1) :=
+  QuantumJIT.bfsPath_sound_and_shortest liveEdges src dst p h
 
-theorem hardwareValidFast_mitmZZ {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
-    (hsound : PackedAdj.SoundFor buckets liveEdges)
-    (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n)) (θ : Angle)
-    (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
-    (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true ∧
-    pHardwareValid liveEdges (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true := by
-  have hfast := QuantumJIT.hardwareValidFast_mitmZZ (Angle := Angle) buckets a leftMids c rightMids θ he hc
-  exact ⟨hfast, QuantumJIT.hardwareValidFast_sound buckets liveEdges hsound _ hfast⟩
+theorem bfsPath_complete {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (src dst : Fin n) (hconn : ∃ k, Walk liveEdges src dst k) :
+    (bfsPath liveEdges src dst).isSome = true :=
+  QuantumJIT.bfsPath_complete liveEdges src dst hconn
 
-theorem hardwareValidFast_sound {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
-    (hsound : PackedAdj.SoundFor buckets liveEdges) (c : PCircuit Angle n)
-    (hfast : hardwareValidFast buckets c = true) :
-    pHardwareValid liveEdges c = true := by
-  apply QuantumJIT.hardwareValidFast_sound <;> assumption
+theorem routeCircuit_complete {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (hconn : Connected liveEdges)
+    (σ₀ : QPerm n) (c : PCircuit Angle n) :
+    (routeCircuit liveEdges σ₀ c).isSome = true :=
+  QuantumJIT.routeCircuit_complete liveEdges hconn σ₀ c
 
-/-! ## Symbolic gate counts before cancellation or native decomposition -/
+theorem routeCircuit_sound_placed (M : PhaseModel) {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (σ₀ : QPerm n) (c : PCircuit M.Angle n)
+    {c' : PCircuit M.Angle n} {σ' : QPerm n}
+    (h : routeCircuit liveEdges σ₀ c = some (c', σ')) :
+    ∀ ψ : PState M n,
+      evalPCircuit M c' (permuteState σ₀ ψ) ≈ₚ permuteState σ' (evalPCircuit M c ψ) :=
+  QuantumJIT.routeCircuit_sound_placed M liveEdges σ₀ c h
 
-theorem linearBridge_length {n : Nat} (a : Fin n) (mids : List (Fin n)) (c : Fin n)
-    (hne : mids ≠ []) :
-    (linearBridge a mids c).length = 4 * mids.length := by
-  apply QuantumJIT.linearBridge_length <;> assumption
+theorem routeCircuit_hardwareValid {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (σ₀ : QPerm n) (c : PCircuit Angle n)
+    {c' : PCircuit Angle n} {σ' : QPerm n}
+    (h : routeCircuit liveEdges σ₀ c = some (c', σ')) :
+    pHardwareValid liveEdges c' = true :=
+  QuantumJIT.routeCircuit_hardwareValid liveEdges σ₀ c h
 
-theorem onewayCX_length {Angle : Type} {n : Nat} (a : Fin n) (mids : List (Fin n))
-    (c : Fin n) :
-    (onewayCX (Angle := Angle) a mids c).length = 3 * mids.length + 1 := by
-  apply QuantumJIT.onewayCX_length <;> assumption
+theorem routeCircuit_cost_bound {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (D : Nat) (hD : 1 ≤ D)
+    (hdiam : DiameterAtMost liveEdges D)
+    (σ₀ : QPerm n) (c : PCircuit Angle n)
+    {c' : PCircuit Angle n} {σ' : QPerm n}
+    (h : routeCircuit liveEdges σ₀ c = some (c', σ')) :
+    pTwoQubitCount c' ≤ (3 * D - 2) * pTwoQubitCount c :=
+  QuantumJIT.routeCircuit_cost_bound liveEdges D hD hdiam σ₀ c h
 
-theorem mitmCX_length {Angle : Type} {n : Nat} (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n)) :
-    (mitmCX (Angle := Angle) a leftMids c rightMids).length =
-      3 * (leftMids.length + rightMids.length) + 1 := by
-  apply QuantumJIT.mitmCX_length <;> assumption
+theorem swaps_lower_bound {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (σ : QPerm n) (a b : Fin n) (hab : a ≠ b) (d : Nat)
+    (hdist : IsGraphDist liveEdges (σ.fwd a) (σ.fwd b) d)
+    (swaps : List (Fin n × Fin n)) (hvalid : SwapsHardwareValid liveEdges swaps)
+    (hadj : isLiveEdge liveEdges ((QPerm.applySwaps σ swaps).fwd a)
+                                 ((QPerm.applySwaps σ swaps).fwd b) = true) :
+    d - 1 ≤ swaps.length :=
+  QuantumJIT.swaps_lower_bound liveEdges σ a b hab d hdist swaps hvalid hadj
 
-theorem mitmZZ_length {Angle : Type} {n : Nat} (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n)) (θ : Angle) :
-    (mitmZZ a leftMids c rightMids θ).length =
-      3 * (leftMids.length + rightMids.length) + 3 := by
-  apply QuantumJIT.mitmZZ_length <;> assumption
+theorem routeGate_cx_optimal {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (σ : QPerm n) (a b : Fin n)
+    (hab : a ≠ b) (d : Nat)
+    (hdist : IsGraphDist liveEdges (σ.fwd a) (σ.fwd b) d) :
+    ∃ (swaps : List (Fin n × Fin n)) (c1 : PCircuit Angle n),
+      SwapsHardwareValid liveEdges swaps ∧ swaps.length = d - 1 ∧
+      isLiveEdge liveEdges ((QPerm.applySwaps σ swaps).fwd a)
+                           ((QPerm.applySwaps σ swaps).fwd b) = true ∧
+      routeGate liveEdges σ (PGate.CX a b) = some (c1, QPerm.applySwaps σ swaps) ∧
+      c1 = swapEdgesCX swaps ++
+        [PGate.CX ((QPerm.applySwaps σ swaps).fwd a) ((QPerm.applySwaps σ swaps).fwd b)] ∧
+      pTwoQubitCount c1 = 3 * d - 2 :=
+  QuantumJIT.routeGate_cx_optimal liveEdges σ a b hab d hdist
+
+theorem clifford_lightcone_lower_bound {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (c : Circuit n) (hcliff : isCliffordCircuit c = true)
+    (hc : cliffordCircuitHardwareValid liveEdges c = true)
+    (a b : Fin n) (d : Nat) (hdist : IsGraphDist liveEdges a b d)
+    (p : Pauli n) (hsupp : ∀ q, p.isNonTrivialAt q = true → q = a)
+    (hreach : (conjCircuit c p).isNonTrivialAt b = true) :
+    d ≤ twoQubitGateCount c :=
+  QuantumJIT.clifford_lightcone_lower_bound liveEdges c hcliff hc a b d hdist p hsupp hreach
 
 open SurfaceCodeD5
 
-/-! ## Same measured Pauli masks, different worst-case residual weights -/
+/-! ## C. Same measured Pauli masks, different worst-case residual weights -/
 
 theorem same_checks :
     measuresStabilizer anc superStabZ goodSuperSchedule = true ∧

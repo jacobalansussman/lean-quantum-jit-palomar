@@ -1,19 +1,35 @@
 module
 
 /-!
-# Quantum routing and single-ancilla faults
+# Quantum circuit routing and single-ancilla faults
 
-A router can change the final locations of qubits. We compare every output
-amplitude after applying the declared permutation. The path hypotheses concern
-distinct vertices. Separate statements connect the packed coupling test to
-an explicit undirected edge list, assuming the table is sound for that list.
+The fourteen statements in `Registered` are the comparison targets, in three groups.
 
-For each of two weight-six checks we compare two orders of extraction.
-We track Pauli masks without signs, and minimize residual data weight over
-four local gauge elements. These are single-check results. They make no
-claim about a decoder, the distance of a repeated circuit, or device noise.
+**A. Fixed routes (three statements).** A route may change where qubits end up, so we compare
+every output amplitude after applying the declared permutation. The paths are hypotheses with
+distinct vertices.
 
-The twelve statements in `Registered` are the comparison targets.
+**B. A breadth-first router (nine statements).** `routeCircuit` chooses the paths itself. Its
+search returns shortest paths; it succeeds on a connected graph; its output agrees with the
+input circuit up to the returned permutation and uses only listed couplers; and its two-qubit
+gate count is bounded in terms of the diameter. For one gate between distinct qubits at graph
+distance `d`, any hardware-valid SWAP list that makes them adjacent has at least `d - 1`
+entries, and for `CX` the router matches this bound with equality (`3 * d - 2` two-qubit
+gates). The router is greedy: no statement says its whole-circuit output is optimal. The last
+statement is a light-cone bound for the Pauli masks of `conjCircuit` on the `Gate` syntax.
+That is a separate model, and nothing here relates `conjCircuit` to `evalPCircuit` or to
+`routeCircuit`.
+
+**C. One stabilizer extraction (two statements).** For each of two weight-six checks we compare
+two orders of extraction. We track Pauli masks without signs and minimize residual data weight
+over four local gauge elements. These are single-check results. They make no claim about a
+decoder, the distance of a repeated circuit, or device noise.
+
+Amplitude statements hold for every `PhaseModel`, a structure of assumed phase laws. The
+library constructs one instance, with eight phases (`PhaseModel.cliffordT`).
+
+Seven further statements, on a packed coupling table and on symbolic gate counts, are compared
+by a second configuration (`SupportingChallenge.lean`, `comparator.supporting.json`).
 -/
 
 @[expose] public section
@@ -28,8 +44,7 @@ def setBit {n : Nat} (b : Basis n) (q : Fin n) (v : Bool) : Basis n :=
   fun i => if i = q then v else b i
 
 /-- Flip qubit `q` in basis state `b`. -/
-def flipBit {n : Nat} (b : Basis n) (q : Fin n) : Basis n :=
-  setBit b q (!(b q))
+def flipBit {n : Nat} (b : Basis n) (q : Fin n) : Basis n := setBit b q (!(b q))
 
 /-- Swap qubits `p` and `q` in basis state `b`. -/
 def swapBits {n : Nat} (b : Basis n) (p q : Fin n) : Basis n :=
@@ -59,17 +74,6 @@ def notIn {n : Nat} (x : Fin n) : List (Fin n) → Bool
 def allDistinct {n : Nat} : List (Fin n) → Bool
   | [] => true
   | q :: qs => notIn q qs && allDistinct qs
-
-/-- Build a CNOT ladder from the intermediate vertices in reverse order. -/
-def vLadderRev {n : Nat} (a : Fin n) : List (Fin n) → Fin n → Circuit n
-  | [], c => [Gate.CX a c]
-  | b :: rest, c => [Gate.CX b c] ++ vLadderRev a rest b ++ [Gate.CX b c]
-
-/-- CNOT bridge along a path with intermediate sites, restoring the initial layout. -/
-def linearBridge {n : Nat} (a : Fin n) (mids : List (Fin n)) (c : Fin n) : Circuit n :=
-  match mids.reverse with
-  | [] => [Gate.CX a c]
-  | b :: rest => vLadderRev a (b :: rest) c ++ vLadderRev a rest b
 
 /-- Operations and identities assumed for phase gates and amplitudes. No continuity axiom is required. -/
 structure PhaseModel where
@@ -168,54 +172,8 @@ def pHardwareValid {Angle : Type} {n : Nat} (liveEdges : List (Fin n × Fin n))
     (c : PCircuit Angle n) : Bool :=
   c.all (pGateHardwareValid liveEdges)
 
-/-- Eight 32-bit adjacency entries per natural number, four neighbor bytes per entry. Soundness with respect to the edge list is an explicit hypothesis. -/
-abbrev PackedAdj := List Nat
-
-namespace PackedAdj
-
-/-- Fetch the `i`-th 8-qubit bucket from a `PackedAdj` table, returning `none` if out of range. -/
-def bucketGet? : PackedAdj → Nat → Option Nat
-  | [], _ => none
-  | x :: xs, i => match i with | 0 => some x | k + 1 => bucketGet? xs k
-
-/-- Search the four neighbor bytes for a directed edge. Missing buckets return `false`,
-    and byte `0xff` (`255`) is reserved as an unused neighbor sentinel distinct from qubit `0`. -/
-def hasEdge (buckets : PackedAdj) (u v : Nat) : Bool :=
-  match bucketGet? buckets (Nat.div u 8) with
-  | none => false
-  | some blk =>
-    if Nat.blt v 255 then
-      let off := Nat.mod u 8
-      let entry := Nat.mod (Nat.div blk (Nat.pow 2 (Nat.mul 32 off))) 4294967296
-      let n0 := Nat.mod entry 256
-      let n1 := Nat.mod (Nat.div entry 256) 256
-      let n2 := Nat.mod (Nat.div entry 65536) 256
-      let n3 := Nat.div entry 16777216
-      Nat.beq n0 v || Nat.beq n1 v || Nat.beq n2 v || Nat.beq n3 v
-    else false
-
-/-- Soundness invariant: every coupler `(u, v)` reported live by `buckets` belongs to `liveEdges`. -/
-def SoundFor {n : Nat} (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n)) : Prop :=
-  ∀ (u v : Fin n), hasEdge buckets u.val v.val = true →
-    liveEdges.any (fun e => (e.1 == u && e.2 == v) || (e.1 == v && e.2 == u)) = true
-
-/-- Test a two-qubit gate using its ordered pair of indices. -/
-def gateValid {Angle : Type} {n : Nat} (buckets : PackedAdj) : PGate Angle n → Bool
-  | .CX c tq  => hasEdge buckets c.val tq.val
-  | .CZ a b   => hasEdge buckets a.val b.val
-  | .SWAP a b => hasEdge buckets a.val b.val
-  | _         => true
-
-end PackedAdj
-
-/-- Check every gate against the packed table. -/
-def hardwareValidFast {Angle : Type} {n : Nat} (buckets : PackedAdj) : PCircuit Angle n → Bool
-  | [] => true
-  | g :: gs => if PackedAdj.gateValid buckets g then hardwareValidFast buckets gs else false
-
 /-- Pointwise equality of two `n`-qubit parametric quantum states. -/
-def PStateEq {M : PhaseModel} {n : Nat} (ψ φ : PState M n) : Prop :=
-  ∀ b : Basis n, ψ b = φ b
+def PStateEq {M : PhaseModel} {n : Nat} (ψ φ : PState M n) : Prop := ∀ b : Basis n, ψ b = φ b
 
 infix:50 " ≈ₚ " => PStateEq
 
@@ -229,10 +187,18 @@ structure QPerm (n : Nat) where
 
 namespace QPerm
 
+/-- Composition of layouts: `(comp τ σ).fwd i = τ.fwd (σ.fwd i)`. -/
+def comp {n : Nat} (τ σ : QPerm n) : QPerm n where
+  fwd     := fun i => τ.fwd (σ.fwd i)
+  inv     := fun i => σ.inv (τ.inv i)
+  inv_fwd := fun i => by rw [τ.inv_fwd, σ.inv_fwd]
+  fwd_inv := fun i => by rw [σ.fwd_inv, τ.fwd_inv]
+
 /-- Exchange two qubit indices and leave all others fixed. -/
 def swapFn {n : Nat} (a b i : Fin n) : Fin n :=
   if Nat.beq i.val a.val then b else if Nat.beq i.val b.val then a else i
 
+/-- `swapFn` written with propositional equality tests on `Fin n`. -/
 theorem swapFn_eq_if {n : Nat} (a b i : Fin n) :
     swapFn a b i = (if i = a then b else if i = b then a else i) := by
   unfold swapFn
@@ -250,6 +216,7 @@ theorem swapFn_eq_if {n : Nat} (a b i : Fin n) :
         · exact False.elim (hb (Fin.ext (Nat.eq_of_beq_eq_true h)))
       simp [ha, hb, hna, hnb]
 
+/-- Exchanging `a` and `b` twice returns every index. Used for the inverse laws of `QPerm`. -/
 theorem swapFn_involutive {n : Nat} (a b i : Fin n) :
     swapFn a b (swapFn a b i) = i := by
   rw [swapFn_eq_if, swapFn_eq_if]
@@ -272,6 +239,7 @@ def swapListInv {n : Nat} : List (Fin n × Fin n) → Fin n → Fin n
   | [], i => i
   | (a, b) :: rest, i => swapFn a b (swapListInv rest i)
 
+/-- `swapListInv edges` undoes `swapListFwd edges`. -/
 theorem swapListInv_fwd {n : Nat} (edges : List (Fin n × Fin n)) (i : Fin n) :
     swapListInv edges (swapListFwd edges i) = i := by
   induction edges generalizing i with
@@ -279,6 +247,7 @@ theorem swapListInv_fwd {n : Nat} (edges : List (Fin n × Fin n)) (i : Fin n) :
   | cons p rest ih =>
     simp only [swapListFwd, swapListInv, ih, swapFn_involutive]
 
+/-- `swapListFwd edges` undoes `swapListInv edges`. -/
 theorem swapListFwd_inv {n : Nat} (edges : List (Fin n × Fin n)) (i : Fin n) :
     swapListFwd edges (swapListInv edges i) = i := by
   induction edges generalizing i with
@@ -292,6 +261,10 @@ def ofSwaps {n : Nat} (edges : List (Fin n × Fin n)) : QPerm n where
   inv     := swapListInv edges
   inv_fwd := swapListInv_fwd edges
   fwd_inv := swapListFwd_inv edges
+
+/-- The layout after the transpositions `edges` act, in list order, on the sites of `σ`. -/
+def applySwaps {n : Nat} (σ : QPerm n) (edges : List (Fin n × Fin n)) : QPerm n :=
+  comp (ofSwaps edges) σ
 
 end QPerm
 
@@ -359,13 +332,174 @@ def mitmZZ {Angle : Type} {n : Nat}
      PGate.RZ (pathLast c rightMids) θ,
      PGate.CX (pathLast a leftMids) (pathLast c rightMids)]
 
-/-- Decidable check that every edge `(a, b)` in `edges` is live in `buckets` (both directions). -/
-def PackedAdj.edgesValid {n : Nat} (buckets : PackedAdj) : List (Fin n × Fin n) → Bool
-  | [] => true
-  | (a, b) :: rest =>
-      PackedAdj.hasEdge buckets a.val b.val &&
-      PackedAdj.hasEdge buckets b.val a.val &&
-      edgesValid buckets rest
+/-! ## Coupling graph, breadth-first search and the router
+
+`routeGate`, `routeCircuit` and `isPTwoQubitGate` use `casesOn` where one would write `match`, so
+that this file and the library elaborate to the same terms. The arguments of `PGate.casesOn`
+follow the constructor order `X, Z, S, T, H, RZ, CX, CZ, SWAP`. -/
+
+/-- `(u, v)` or `(v, u)` occurs in `liveEdges`: the test used by `pGateHardwareValid`. -/
+def isLiveEdge {n : Nat} (liveEdges : List (Fin n × Fin n)) (u v : Fin n) : Bool :=
+  liveEdges.any (fun e => (e.1 == u && e.2 == v) || (e.1 == v && e.2 == u))
+
+/-- `Walk liveEdges u v k`: a walk of `k` steps from `u` to `v`, each step between two
+    different sites joined by a listed coupler. -/
+inductive Walk {n : Nat} (liveEdges : List (Fin n × Fin n)) : Fin n → Fin n → Nat → Prop where
+  | nil (u : Fin n) : Walk liveEdges u u 0
+  | cons {u w v : Fin n} {k : Nat}
+      (hne : u ≠ w)
+      (hedge : isLiveEdge liveEdges u w = true)
+      (rest : Walk liveEdges w v k) :
+      Walk liveEdges u v (k + 1)
+
+/-- `d` is the graph distance from `u` to `v`: a walk of `d` steps exists and none is shorter. -/
+def IsGraphDist {n : Nat} (liveEdges : List (Fin n × Fin n)) (u v : Fin n) (d : Nat) : Prop :=
+  Walk liveEdges u v d ∧ ∀ k, Walk liveEdges u v k → d ≤ k
+
+/-- Every pair of the `n` sites is joined by a walk. A site with no coupler makes this false. -/
+def Connected {n : Nat} (liveEdges : List (Fin n × Fin n)) : Prop :=
+  ∀ u v : Fin n, ∃ k, Walk liveEdges u v k
+
+/-- Every pair of sites is joined by a walk of at most `D` steps. -/
+def DiameterAtMost {n : Nat} (liveEdges : List (Fin n × Fin n)) (D : Nat) : Prop :=
+  ∀ u v : Fin n, ∃ k, k ≤ D ∧ Walk liveEdges u v k
+
+/-- A nonempty vertex list whose consecutive entries are different sites joined by a listed
+    coupler. -/
+inductive ValidPath {n : Nat} (liveEdges : List (Fin n × Fin n)) : List (Fin n) → Prop where
+  | single (a : Fin n) : ValidPath liveEdges [a]
+  | cons {a b : Fin n} {rest : List (Fin n)}
+      (hne : a ≠ b) (hedge : isLiveEdge liveEdges a b = true)
+      (tail : ValidPath liveEdges (b :: rest)) :
+      ValidPath liveEdges (a :: b :: rest)
+
+/-- Expand vertex `w`, reached by `path`. Scan the edge list; each edge at `w` whose other
+    endpoint is not `w` and not yet in `visited` marks that endpoint visited and adds it to
+    `acc` with the path extended by it. -/
+def bfsExpandVertex {n : Nat} (w : Fin n) (path : List (Fin n)) :
+    List (Fin n × Fin n) → List (Fin n) → List (Fin n × List (Fin n)) →
+    List (Fin n) × List (Fin n × List (Fin n))
+  | [], visited, acc => (visited, acc)
+  | (x, y) :: rest, visited, acc =>
+    let (visited, acc) :=
+      if x == w && y != w && notIn y visited then
+        (y :: visited, (y, path ++ [y]) :: acc)
+      else (visited, acc)
+    let (visited, acc) :=
+      if y == w && x != w && notIn x visited then
+        (x :: visited, (x, path ++ [x]) :: acc)
+      else (visited, acc)
+    bfsExpandVertex w path rest visited acc
+
+/-- Apply `bfsExpandVertex` to each frontier entry `(vertex, path)` in order, threading
+    `visited` and the next frontier `acc`. -/
+def bfsExpandFrontier {n : Nat} (liveEdges : List (Fin n × Fin n)) :
+    List (Fin n × List (Fin n)) → List (Fin n) → List (Fin n × List (Fin n)) →
+    List (Fin n) × List (Fin n × List (Fin n))
+  | [], visited, acc => (visited, acc)
+  | (w, path) :: rest, visited, acc =>
+    let (visited', acc') := bfsExpandVertex w path liveEdges visited acc
+    bfsExpandFrontier liveEdges rest visited' acc'
+
+/-- The path stored with the first frontier entry whose vertex is `target`, if there is one. -/
+def bfsFindTarget {n : Nat} (target : Fin n) : List (Fin n × List (Fin n)) → Option (List (Fin n))
+  | [] => none
+  | (w, path) :: rest => if w == target then some path else bfsFindTarget target rest
+
+/-- Breadth-first search by layers. Return the stored path if `target` is in the frontier;
+    otherwise expand to the next layer, at most `fuel` times. -/
+def bfsLoop {n : Nat} (liveEdges : List (Fin n × Fin n)) (target : Fin n) :
+    Nat → List (Fin n) → List (Fin n × List (Fin n)) → Option (List (Fin n))
+  | 0, _, frontier => bfsFindTarget target frontier
+  | fuel + 1, visited, frontier =>
+    match bfsFindTarget target frontier with
+    | some p => some p
+    | none =>
+      let (visited', nextFrontier) := bfsExpandFrontier liveEdges frontier visited []
+      bfsLoop liveEdges target fuel visited' nextFrontier
+
+/-- Breadth-first search from `src` for `dst` with `n` layers of fuel. Returns a vertex list
+    from `src` to `dst`, or `none`. -/
+def bfsPath {n : Nat} (liveEdges : List (Fin n × Fin n)) (src dst : Fin n) : Option (List (Fin n)) :=
+  bfsLoop liveEdges dst n [src] [(src, [src])]
+
+/-- Remove the last element of a list. -/
+def dropLast {α : Type} : List α → List α
+  | [] => []
+  | [_] => []
+  | x :: xs => x :: dropLast xs
+
+/-- Route one gate under layout `σ`, where logical qubit `i` sits at site `σ.fwd i`. A one-qubit
+    gate moves to its site. For `CX`, `CZ` or `SWAP` on logical `a`, `b`: if the two sites
+    coincide, which happens only for `a = b`, where `evalPGate` is the identity, emit nothing.
+    Otherwise take the `bfsPath` between the sites, swap the first qubit along it as far as the
+    vertex before the last (three `CX` per swap), apply the gate at the new sites and return the
+    new layout. The result is `none` when no path exists. -/
+def routeGate {Angle : Type} {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (σ : QPerm n) (g : PGate Angle n) : Option (PCircuit Angle n × QPerm n) :=
+  PGate.casesOn (motive := fun _ => Option (PCircuit Angle n × QPerm n)) g
+    (fun q => some ([PGate.X (σ.fwd q)], σ))
+    (fun q => some ([PGate.Z (σ.fwd q)], σ))
+    (fun q => some ([PGate.S (σ.fwd q)], σ))
+    (fun q => some ([PGate.T (σ.fwd q)], σ))
+    (fun q => some ([PGate.H (σ.fwd q)], σ))
+    (fun q θ => some ([PGate.RZ (σ.fwd q) θ], σ))
+    (fun a b =>
+      let pa := σ.fwd a
+      let pb := σ.fwd b
+      if pa == pb then some ([], σ)
+      else Option.casesOn (motive := fun _ => Option (PCircuit Angle n × QPerm n))
+        (bfsPath liveEdges pa pb) none (fun path =>
+          let swapEdges := swapPathEdges (dropLast path)
+          let σ' := QPerm.applySwaps σ swapEdges
+          some (swapEdgesCX swapEdges ++ [PGate.CX (σ'.fwd a) (σ'.fwd b)], σ')))
+    (fun a b =>
+      let pa := σ.fwd a
+      let pb := σ.fwd b
+      if pa == pb then some ([], σ)
+      else Option.casesOn (motive := fun _ => Option (PCircuit Angle n × QPerm n))
+        (bfsPath liveEdges pa pb) none (fun path =>
+          let swapEdges := swapPathEdges (dropLast path)
+          let σ' := QPerm.applySwaps σ swapEdges
+          some (swapEdgesCX swapEdges ++ [PGate.CZ (σ'.fwd a) (σ'.fwd b)], σ')))
+    (fun a b =>
+      let pa := σ.fwd a
+      let pb := σ.fwd b
+      if pa == pb then some ([], σ)
+      else Option.casesOn (motive := fun _ => Option (PCircuit Angle n × QPerm n))
+        (bfsPath liveEdges pa pb) none (fun path =>
+          let swapEdges := swapPathEdges (dropLast path)
+          let σ' := QPerm.applySwaps σ swapEdges
+          some (swapEdgesCX swapEdges ++ [PGate.SWAP (σ'.fwd a) (σ'.fwd b)], σ')))
+
+/-- Route the gates in order with `routeGate`, carrying the layout forward. Returns the routed
+    circuit and the final layout, or `none` if some gate cannot be routed. -/
+def routeCircuit {Angle : Type} {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (σ₀ : QPerm n) : PCircuit Angle n → Option (PCircuit Angle n × QPerm n)
+  | [] => some ([], σ₀)
+  | g :: gs =>
+    Option.casesOn (motive := fun _ => Option (PCircuit Angle n × QPerm n))
+      (routeGate liveEdges σ₀ g) none (fun r1 =>
+        Option.casesOn (motive := fun _ => Option (PCircuit Angle n × QPerm n))
+          (routeCircuit liveEdges r1.2 gs) none (fun r2 =>
+            some (r1.1 ++ r2.1, r2.2)))
+
+/-- `1` for `CX`, `CZ` and `SWAP`; `0` for the one-qubit gates. -/
+def isPTwoQubitGate {Angle : Type} {n : Nat} (g : PGate Angle n) : Nat :=
+  PGate.casesOn (motive := fun _ => Nat) g
+    (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ => 0) (fun _ _ => 0)
+    (fun _ _ => 1) (fun _ _ => 1) (fun _ _ => 1)
+
+/-- Number of `CX`, `CZ` and `SWAP` gates. Each inserted routing swap counts three, since
+    `swapCX` expands to three `CX` gates; a `SWAP` gate in the input circuit counts one. -/
+def pTwoQubitCount {Angle : Type} {n : Nat} : PCircuit Angle n → Nat
+  | [] => 0
+  | g :: gs => isPTwoQubitGate g + pTwoQubitCount gs
+
+/-- Every entry of `swaps` joins two different sites along a listed coupler. -/
+def SwapsHardwareValid {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (swaps : List (Fin n × Fin n)) : Prop :=
+  ∀ e ∈ swaps, e.1 ≠ e.2 ∧ isLiveEdge liveEdges e.1 e.2 = true
 
 /-- Unsigned symplectic `n`-qubit Pauli operator (`xMask` and `zMask` over `Fin n`).
     At qubit `q`: `(false, false) = I`, `(true, false) = X`, `(false, true) = Z`, `(true, true) = Y`. -/
@@ -376,20 +510,16 @@ structure Pauli (n : Nat) where
 namespace Pauli
 
 /-- Identity Pauli operator `I^{⊗ n}`. -/
-def id (n : Nat) : Pauli n :=
-  ⟨fun _ => false, fun _ => false⟩
+def id (n : Nat) : Pauli n := ⟨fun _ => false, fun _ => false⟩
 
 /-- Single-qubit `X_q`. -/
-def singleX {n : Nat} (q : Fin n) : Pauli n :=
-  ⟨fun i => i == q, fun _ => false⟩
+def singleX {n : Nat} (q : Fin n) : Pauli n := ⟨fun i => i == q, fun _ => false⟩
 
 /-- Single-qubit `Z_q`. -/
-def singleZ {n : Nat} (q : Fin n) : Pauli n :=
-  ⟨fun _ => false, fun i => i == q⟩
+def singleZ {n : Nat} (q : Fin n) : Pauli n := ⟨fun _ => false, fun i => i == q⟩
 
 /-- Single-qubit `Y_q` (symplectic representation: both `X` and `Z` set on `q`). -/
-def singleY {n : Nat} (q : Fin n) : Pauli n :=
-  ⟨fun i => i == q, fun i => i == q⟩
+def singleY {n : Nat} (q : Fin n) : Pauli n := ⟨fun i => i == q, fun i => i == q⟩
 
 /-- Pure-`X` Pauli operator supported on a list of qubits `qs` (XOR-accumulated). -/
 def ofXSupport {n : Nat} : List (Fin n) → Pauli n
@@ -410,8 +540,7 @@ def mul {n : Nat} (p q : Pauli n) : Pauli n :=
   ⟨fun i => xor (p.xMask i) (q.xMask i), fun i => xor (p.zMask i) (q.zMask i)⟩
 
 /-- Whether Pauli `p` acts non-trivially (`X`, `Y`, or `Z`) on qubit `q`. -/
-def isNonTrivialAt {n : Nat} (p : Pauli n) (q : Fin n) : Bool :=
-  p.xMask q || p.zMask q
+def isNonTrivialAt {n : Nat} (p : Pauli n) (q : Fin n) : Bool := p.xMask q || p.zMask q
 
 /-- Clear qubit `q` from Pauli `p` (sets `q` to `I`, e.g. to extract data-qubit support). -/
 def clearQubit {n : Nat} (p : Pauli n) (q : Fin n) : Pauli n :=
@@ -432,9 +561,9 @@ def eqBoolAux {n : Nat} (p q : Pauli n) : (k : Nat) → k ≤ n → Bool
       eqBoolAux p q k (Nat.le_of_lt hk)
 
 /-- Compare Pauli masks on the entire register, ignoring phase. -/
-def eqBool {n : Nat} (p q : Pauli n) : Bool :=
-  eqBoolAux p q n (Nat.le_refl n)
+def eqBool {n : Nat} (p q : Pauli n) : Bool := eqBoolAux p q n (Nat.le_refl n)
 
+/-- `==` on unsigned Pauli masks is `eqBool`: equal X and Z bits at every site. -/
 instance {n : Nat} : BEq (Pauli n) where
   beq := eqBool
 
@@ -446,8 +575,7 @@ def weightAux {n : Nat} (p : Pauli n) : (k : Nat) → k ≤ n → Nat
     (if p.isNonTrivialAt i then 1 else 0) + weightAux p k (Nat.le_of_lt hk)
 
 /-- Hamming weight (number of qubits where `p` acts as `X`, `Y`, or `Z`). -/
-def weight {n : Nat} (p : Pauli n) : Nat :=
-  weightAux p n (Nat.le_refl n)
+def weight {n : Nat} (p : Pauli n) : Nat := weightAux p n (Nat.le_refl n)
 
 end Pauli
 
@@ -457,8 +585,7 @@ def isCliffordGate {n : Nat} : Gate n → Bool
   | _    => true
 
 /-- Decidable check that every gate in a circuit is Clifford. -/
-def isCliffordCircuit {n : Nat} (c : Circuit n) : Bool :=
-  c.all isCliffordGate
+def isCliffordCircuit {n : Nat} (c : Circuit n) : Bool := c.all isCliffordGate
 
 /-- Update Pauli masks under Clifford conjugation. The T branch is a placeholder excluded by the Clifford check. -/
 def conjGate {n : Nat} (g : Gate n) (p : Pauli n) : Pauli n :=
@@ -496,8 +623,38 @@ def conjCircuit {n : Nat} : Circuit n → Pauli n → Pauli n
 /-- Backward Heisenberg propagation through a circuit `c`: `U† P U`.
     Since every Clifford generator in `Gate n` acts as an involution on unsigned symplectic
     Pauli masks, `conjCircuitBack c p = conjCircuit c.reverse p`. -/
-def conjCircuitBack {n : Nat} (c : Circuit n) (p : Pauli n) : Pauli n :=
-  conjCircuit c.reverse p
+def conjCircuitBack {n : Nat} (c : Circuit n) (p : Pauli n) : Pauli n := conjCircuit c.reverse p
+
+/-- A two-qubit `Gate` acts on a listed coupler, in either orientation; one-qubit gates pass. -/
+def cliffordGateHardwareValid {n : Nat} (liveEdges : List (Fin n × Fin n)) : Gate n → Bool
+  | .X _      => true
+  | .Z _      => true
+  | .S _      => true
+  | .T _      => true
+  | .H _      => true
+  | .CX c t   => isLiveEdge liveEdges c t
+  | .CZ a b   => isLiveEdge liveEdges a b
+  | .SWAP a b => isLiveEdge liveEdges a b
+
+/-- Every gate of a `Circuit` passes `cliffordGateHardwareValid`. -/
+def cliffordCircuitHardwareValid {n : Nat} (liveEdges : List (Fin n × Fin n)) (c : Circuit n) : Bool :=
+  c.all (cliffordGateHardwareValid liveEdges)
+
+/-- `1` for `CX`, `CZ` and `SWAP`; `0` for the one-qubit gates. -/
+def isTwoQubitGate {n : Nat} : Gate n → Nat
+  | .X _      => 0
+  | .Z _      => 0
+  | .S _      => 0
+  | .T _      => 0
+  | .H _      => 0
+  | .CX _ _   => 1
+  | .CZ _ _   => 1
+  | .SWAP _ _ => 1
+
+/-- Number of two-qubit gates (`CX`, `CZ`, `SWAP`) in a `Circuit`. -/
+def twoQubitGateCount {n : Nat} : Circuit n → Nat
+  | [] => 0
+  | g :: gs => isTwoQubitGate g + twoQubitGateCount gs
 
 /-- Single-qubit Pauli fault channel (`X`, `Y`, or `Z`). -/
 inductive SinglePauli where
@@ -553,108 +710,87 @@ namespace SurfaceCodeD5
 
 /-! The 5 × 5 patch has a hole at site 12 and an extraction ancilla at site 25. -/
 abbrev N : Nat := 26
-
 /-- Extraction ancilla, outside the 25 data sites. -/
 def anc : Fin N := ⟨25, by decide⟩
-
 /-- Site 1 of the northwest Z gauge. -/
 def z0 : Fin N := ⟨6,  by decide⟩
-
 /-- Site 2 of the northwest Z gauge. -/
 def z1 : Fin N := ⟨7,  by decide⟩
-
 /-- Site 3 of the northwest Z gauge. -/
 def z2 : Fin N := ⟨11, by decide⟩
-
 /-- Site 1 of the southeast Z gauge. -/
 def z3 : Fin N := ⟨13, by decide⟩
-
 /-- Site 2 of the southeast Z gauge. -/
 def z4 : Fin N := ⟨17, by decide⟩
-
 /-- Site 3 of the southeast Z gauge. -/
 def z5 : Fin N := ⟨18, by decide⟩
-
 /-- Site 1 of the northeast X gauge. -/
 def x0 : Fin N := ⟨7,  by decide⟩
-
 /-- Site 2 of the northeast X gauge. -/
 def x1 : Fin N := ⟨8,  by decide⟩
-
 /-- Site 3 of the northeast X gauge. -/
 def x2 : Fin N := ⟨13, by decide⟩
-
 /-- Site 1 of the southwest X gauge. -/
 def x3 : Fin N := ⟨11, by decide⟩
-
 /-- Site 2 of the southwest X gauge. -/
 def x4 : Fin N := ⟨16, by decide⟩
-
 /-- Site 3 of the southwest X gauge. -/
 def x5 : Fin N := ⟨17, by decide⟩
 
 /-- Z gauge on the northwest triple. -/
 def gZNW : Pauli N := Pauli.ofZSupport [z0, z1, z2]
-
 /-- Z gauge on the southeast triple. -/
 def gZSE : Pauli N := Pauli.ofZSupport [z3, z4, z5]
-
 /-- Product of the two Z gauges. -/
 def superStabZ : Pauli N := Pauli.ofZSupport [z0, z1, z2, z3, z4, z5]
-
 /-- The four products, up to phase, of the two Z gauges. -/
 def superZGroup : List (Pauli N) := [Pauli.id N, gZNW, gZSE, superStabZ]
 
 /-- X gauge on the northeast triple. -/
 def gXNE : Pauli N := Pauli.ofXSupport [x0, x1, x2]
-
 /-- X gauge on the southwest triple. -/
 def gXSW : Pauli N := Pauli.ofXSupport [x3, x4, x5]
-
 /-- Product of the two X gauges. -/
 def superStabX : Pauli N := Pauli.ofXSupport [x0, x1, x2, x3, x4, x5]
-
 /-- The four products, up to phase, of the two X gauges. -/
 def superXGroup : List (Pauli N) := [Pauli.id N, gXNE, gXSW, superStabX]
 
 /-- Clockwise Z extraction. -/
 def badSuperSchedule : Circuit N :=
   zExtractSched anc [z1, z3, z5, z4, z2, z0]
-
 /-- Z extraction grouped by the two weight-three gauge supports. -/
 def goodSuperSchedule : Circuit N :=
   zExtractSched anc [z0, z1, z2, z3, z4, z5]
-
 /-- Row-major X extraction. -/
 def badSuperScheduleX : Circuit N :=
   xExtractSched anc [x0, x1, x3, x2, x4, x5]
-
 /-- X extraction grouped by the two weight-three gauge supports. -/
-def goodSuperScheduleX : Circuit N :=
-  xExtractSched anc [x0, x1, x2, x3, x4, x5]
+def goodSuperScheduleX : Circuit N := xExtractSched anc [x0, x1, x2, x3, x4, x5]
 
 end SurfaceCodeD5
 
 namespace Registered
 
-/-! ## Amplitude equality up to the recorded permutation -/
+/-! ## A. Fixed routes: amplitude equality up to the recorded permutation -/
 
+/-- Moving the control along a path of distinct vertices and then applying `CX` to the target
+    gives the amplitudes of `CX a c`, relabeled by the swaps performed. -/
 theorem perm_oneway_cx_route (M : PhaseModel) {n : Nat}
     (a : Fin n) (mids : List (Fin n)) (c : Fin n)
     (hnd : allDistinct (c :: a :: mids) = true) :
     PCircuitEquivPerm M [PGate.CX a c] (onewayCX a mids c)
-      (QPerm.ofSwaps (swapPathEdges (a :: mids))) := by
-  sorry
+      (QPerm.ofSwaps (swapPathEdges (a :: mids))) := by sorry
 
+/-- The same when both endpoints move, along two disjoint paths. -/
 theorem perm_mitm_cx_route (M : PhaseModel) {n : Nat}
     (a : Fin n) (leftMids : List (Fin n)) (c : Fin n) (rightMids : List (Fin n))
     (hL : allDistinct (a :: leftMids) = true)
     (hR : allDistinct (c :: rightMids) = true)
     (hDisj : listsDisjoint (a :: leftMids) (c :: rightMids) = true) :
     PCircuitEquivPerm M [PGate.CX a c] (mitmCX a leftMids c rightMids)
-      (QPerm.ofSwaps (mitmSwapEdges a leftMids c rightMids)) := by
-  sorry
+      (QPerm.ofSwaps (mitmSwapEdges a leftMids c rightMids)) := by sorry
 
+/-- The same for the three-gate phase gadget `CX`, `RZ`, `CX`. -/
 theorem perm_mitm_zz_route (M : PhaseModel) {n : Nat}
     (a : Fin n) (leftMids : List (Fin n)) (c : Fin n) (rightMids : List (Fin n)) (θ : M.Angle)
     (hL : allDistinct (a :: leftMids) = true)
@@ -662,81 +798,118 @@ theorem perm_mitm_zz_route (M : PhaseModel) {n : Nat}
     (hDisj : listsDisjoint (a :: leftMids) (c :: rightMids) = true) :
     PCircuitEquivPerm M [PGate.CX a c, PGate.RZ c θ, PGate.CX a c]
       (mitmZZ a leftMids c rightMids θ)
-      (QPerm.ofSwaps (mitmSwapEdges a leftMids c rightMids)) := by
-  sorry
+      (QPerm.ofSwaps (mitmSwapEdges a leftMids c rightMids)) := by sorry
 
-/-! ## Coupler checks and the link to an explicit edge list -/
+/-! ## B. Breadth-first router: search, correctness, cost and lower bounds -/
 
-theorem hardwareValidFast_mitmCX {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
-    (hsound : PackedAdj.SoundFor buckets liveEdges)
-    (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n))
-    (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
-    (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmCX (Angle := Angle) a leftMids c rightMids) = true ∧
-    pHardwareValid liveEdges (mitmCX (Angle := Angle) a leftMids c rightMids) = true := by
-  sorry
+/-- A path returned by `bfsPath` runs from `src` to `dst` along listed couplers, has distinct
+    vertices, and its number of steps is the graph distance. -/
+theorem bfsPath_sound_and_shortest {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (src dst : Fin n) (p : List (Fin n))
+    (h : bfsPath liveEdges src dst = some p) :
+    ValidPath liveEdges p ∧
+    p.head? = some src ∧
+    p.getLast? = some dst ∧
+    allDistinct p = true ∧
+    IsGraphDist liveEdges src dst (p.length - 1) := by sorry
 
-theorem hardwareValidFast_mitmZZ {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
-    (hsound : PackedAdj.SoundFor buckets liveEdges)
-    (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n)) (θ : Angle)
-    (he : PackedAdj.edgesValid buckets (mitmSwapEdges a leftMids c rightMids) = true)
-    (hc : PackedAdj.hasEdge buckets (pathLast a leftMids).val (pathLast c rightMids).val = true) :
-    hardwareValidFast buckets (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true ∧
-    pHardwareValid liveEdges (mitmZZ (Angle := Angle) a leftMids c rightMids θ) = true := by
-  sorry
+/-- `bfsPath` succeeds whenever some walk joins `src` to `dst`. -/
+theorem bfsPath_complete {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (src dst : Fin n) (hconn : ∃ k, Walk liveEdges src dst k) :
+    (bfsPath liveEdges src dst).isSome = true := by sorry
 
-theorem hardwareValidFast_sound {Angle : Type} {n : Nat}
-    (buckets : PackedAdj) (liveEdges : List (Fin n × Fin n))
-    (hsound : PackedAdj.SoundFor buckets liveEdges) (c : PCircuit Angle n)
-    (hfast : hardwareValidFast buckets c = true) :
-    pHardwareValid liveEdges c = true := by
-  sorry
+/-- On a connected graph the router succeeds for every layout and circuit. -/
+theorem routeCircuit_complete {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (hconn : Connected liveEdges)
+    (σ₀ : QPerm n) (c : PCircuit Angle n) :
+    (routeCircuit liveEdges σ₀ c).isSome = true := by sorry
 
-/-! ## Symbolic gate counts before cancellation or native decomposition -/
+/-- Starting from layout `σ₀`, the routed circuit `c'` gives the amplitudes of `c` relabeled by
+    the returned layout `σ'`, for every `PhaseModel` and every input state. -/
+theorem routeCircuit_sound_placed (M : PhaseModel) {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (σ₀ : QPerm n) (c : PCircuit M.Angle n)
+    {c' : PCircuit M.Angle n} {σ' : QPerm n}
+    (h : routeCircuit liveEdges σ₀ c = some (c', σ')) :
+    ∀ ψ : PState M n,
+      evalPCircuit M c' (permuteState σ₀ ψ) ≈ₚ permuteState σ' (evalPCircuit M c ψ) := by sorry
 
-theorem linearBridge_length {n : Nat} (a : Fin n) (mids : List (Fin n)) (c : Fin n)
-    (hne : mids ≠ []) :
-    (linearBridge a mids c).length = 4 * mids.length := by
-  sorry
+/-- Every two-qubit gate of the routed circuit acts on a listed coupler. -/
+theorem routeCircuit_hardwareValid {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (σ₀ : QPerm n) (c : PCircuit Angle n)
+    {c' : PCircuit Angle n} {σ' : QPerm n}
+    (h : routeCircuit liveEdges σ₀ c = some (c', σ')) :
+    pHardwareValid liveEdges c' = true := by sorry
 
-theorem onewayCX_length {Angle : Type} {n : Nat} (a : Fin n) (mids : List (Fin n))
-    (c : Fin n) :
-    (onewayCX (Angle := Angle) a mids c).length = 3 * mids.length + 1 := by
-  sorry
+/-- On a graph of diameter at most `D ≥ 1` the routed circuit has at most `3 * D - 2` two-qubit
+    gates per two-qubit gate of the input. This is a worst-case bound for a greedy router. -/
+theorem routeCircuit_cost_bound {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (D : Nat) (hD : 1 ≤ D)
+    (hdiam : DiameterAtMost liveEdges D)
+    (σ₀ : QPerm n) (c : PCircuit Angle n)
+    {c' : PCircuit Angle n} {σ' : QPerm n}
+    (h : routeCircuit liveEdges σ₀ c = some (c', σ')) :
+    pTwoQubitCount c' ≤ (3 * D - 2) * pTwoQubitCount c := by sorry
 
-theorem mitmCX_length {Angle : Type} {n : Nat} (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n)) :
-    (mitmCX (Angle := Angle) a leftMids c rightMids).length =
-      3 * (leftMids.length + rightMids.length) + 1 := by
-  sorry
+/-- Let distinct logical qubits `a`, `b` sit at sites at graph distance `d`. Any list of swaps
+    along listed couplers after which their sites are adjacent has at least `d - 1` entries. -/
+theorem swaps_lower_bound {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (σ : QPerm n) (a b : Fin n) (hab : a ≠ b) (d : Nat)
+    (hdist : IsGraphDist liveEdges (σ.fwd a) (σ.fwd b) d)
+    (swaps : List (Fin n × Fin n)) (hvalid : SwapsHardwareValid liveEdges swaps)
+    (hadj : isLiveEdge liveEdges ((QPerm.applySwaps σ swaps).fwd a)
+                                 ((QPerm.applySwaps σ swaps).fwd b) = true) :
+    d - 1 ≤ swaps.length := by sorry
 
-theorem mitmZZ_length {Angle : Type} {n : Nat} (a : Fin n) (leftMids : List (Fin n))
-    (c : Fin n) (rightMids : List (Fin n)) (θ : Angle) :
-    (mitmZZ a leftMids c rightMids θ).length =
-      3 * (leftMids.length + rightMids.length) + 3 := by
-  sorry
+/-- Tightness of `swaps_lower_bound` for `CX`. With `a`, `b` as there, `routeGate` on `CX a b`
+    succeeds; its output is `swapEdgesCX swaps` followed by one `CX` on the relocated pair, where
+    `swaps` is hardware-valid, has exactly `d - 1` entries and makes the pair adjacent. At three
+    `CX` per swap the circuit has `3 * d - 2` two-qubit gates. -/
+theorem routeGate_cx_optimal {Angle : Type} {n : Nat}
+    (liveEdges : List (Fin n × Fin n)) (σ : QPerm n) (a b : Fin n)
+    (hab : a ≠ b) (d : Nat)
+    (hdist : IsGraphDist liveEdges (σ.fwd a) (σ.fwd b) d) :
+    ∃ (swaps : List (Fin n × Fin n)) (c1 : PCircuit Angle n),
+      SwapsHardwareValid liveEdges swaps ∧ swaps.length = d - 1 ∧
+      isLiveEdge liveEdges ((QPerm.applySwaps σ swaps).fwd a)
+                           ((QPerm.applySwaps σ swaps).fwd b) = true ∧
+      routeGate liveEdges σ (PGate.CX a b) = some (c1, QPerm.applySwaps σ swaps) ∧
+      c1 = swapEdgesCX swaps ++
+        [PGate.CX ((QPerm.applySwaps σ swaps).fwd a) ((QPerm.applySwaps σ swaps).fwd b)] ∧
+      pTwoQubitCount c1 = 3 * d - 2 := by sorry
+
+/-- Light cone for Pauli masks. Let `c` be a circuit in the `Gate` syntax whose two-qubit gates
+    act on listed couplers, and let `p` be supported on site `a`. If `conjCircuit c p` has support
+    on site `b`, at graph distance `d` from `a`, then `c` has at least `d` two-qubit gates. An
+    in-place `CX a b` takes `X` on `a` to `X` on both sites, so it meets `hreach`; a circuit that
+    relocates the qubits need not. `hcliff` restricts the statement to circuits on which
+    `conjGate` is Clifford conjugation (the proof does not use `hcliff`, because `conjGate`
+    treats `T` as the identity on masks). -/
+theorem clifford_lightcone_lower_bound {n : Nat} (liveEdges : List (Fin n × Fin n))
+    (c : Circuit n) (hcliff : isCliffordCircuit c = true)
+    (hc : cliffordCircuitHardwareValid liveEdges c = true)
+    (a b : Fin n) (d : Nat) (hdist : IsGraphDist liveEdges a b d)
+    (p : Pauli n) (hsupp : ∀ q, p.isNonTrivialAt q = true → q = a)
+    (hreach : (conjCircuit c p).isNonTrivialAt b = true) :
+    d ≤ twoQubitGateCount c := by sorry
 
 open SurfaceCodeD5
 
-/-! ## Same measured Pauli masks, different worst-case residual weights -/
+/-! ## C. Same measured Pauli masks, different worst-case residual weights -/
 
+/-- Both extraction orders measure the same check, up to sign, for the Z and for the X check. -/
 theorem same_checks :
     measuresStabilizer anc superStabZ goodSuperSchedule = true ∧
     measuresStabilizer anc superStabZ badSuperSchedule = true ∧
     measuresStabilizer anc superStabX goodSuperScheduleX = true ∧
-    measuresStabilizer anc superStabX badSuperScheduleX = true := by
-  sorry
+    measuresStabilizer anc superStabX badSuperScheduleX = true := by sorry
 
+/-- Worst residual data weight after one ancilla fault: `1` for the grouped order and `2` for
+    the other order, for the Z and for the X check. -/
 theorem super_schedules_max_residual_weight :
     maxResidualWeight [anc] superZGroup goodSuperSchedule = 1 ∧
     maxResidualWeight [anc] superZGroup badSuperSchedule = 2 ∧
     maxResidualWeight [anc] superXGroup goodSuperScheduleX = 1 ∧
-    maxResidualWeight [anc] superXGroup badSuperScheduleX = 2 := by
-  sorry
+    maxResidualWeight [anc] superXGroup badSuperScheduleX = 2 := by sorry
 
 end Registered
 end QuantumJIT
